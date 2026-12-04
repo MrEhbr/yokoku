@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, fmt};
 
 use async_trait::async_trait;
 
@@ -10,11 +10,35 @@ pub struct Notification {
     /// One line, like `Imported 3 episodes`.
     pub summary: String,
     /// Every line, each once, in the order they arrived.
-    pub lines: Vec<String>,
+    pub lines: Vec<NotificationLine>,
     /// The item's artwork, an absolute URL.
     pub image: Option<String>,
+    /// The item's poster, an absolute URL.
+    pub poster: Option<String>,
     /// The item or the queue in Yokoku, an absolute URL.
     pub link: Option<String>,
+    /// Sent from Settings to try the service.
+    pub test: bool,
+}
+
+/// One line of a notification; shown as `name: reason` for a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotificationLine {
+    Text(String),
+    /// A file to import, with why its import failed.
+    File {
+        name: String,
+        reason: Option<String>,
+    },
+}
+
+impl fmt::Display for NotificationLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(text) | Self::File { name: text, reason: None } => f.write_str(text),
+            Self::File { name, reason: Some(reason) } => write!(f, "{name}: {reason}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

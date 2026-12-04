@@ -39,7 +39,9 @@ async fn a_notification_goes_through_the_chosen_service_only(
         summary: "Imported S01E05".to_owned(),
         lines: Vec::new(),
         image: None,
+        poster: None,
         link: None,
+        test: false,
     };
     notifier.send(&notification).await.unwrap();
 

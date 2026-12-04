@@ -4,6 +4,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 use yokoku_core::{
     media::{RootFolder, RootKind},
     notifications::NotificationSettings,
@@ -33,7 +34,7 @@ pub struct WebConfig {
     pub port: u16,
     /// The address Yokoku is opened at, such as `https://yokoku.home.lan`; notifications link to it.
     #[serde(default)]
-    pub url: Option<String>,
+    pub url: Option<Url>,
 }
 
 impl Default for WebConfig {
@@ -45,6 +46,14 @@ impl Default for WebConfig {
 impl WebConfig {
     pub fn address(&self) -> SocketAddr {
         SocketAddr::new(self.host, self.port)
+    }
+
+    /// Fails on a `url` that is not http or https.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        if let Some(url) = &self.url {
+            anyhow::ensure!(matches!(url.scheme(), "http" | "https"), "web.url must start with http:// or https://");
+        }
+        Ok(())
     }
 }
 

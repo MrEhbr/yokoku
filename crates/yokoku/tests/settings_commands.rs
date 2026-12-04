@@ -6,6 +6,7 @@ use std::{
 
 use assert_cmd::prelude::*;
 use predicates::prelude::*;
+use rstest::rstest;
 use tempfile::TempDir;
 use yokoku_core::events::EventLog;
 use yokoku_domain::events::SettingsChanged;
@@ -69,6 +70,30 @@ fn a_bad_setting_is_refused_and_not_stored_and_an_unknown_one_is_not_read() {
     at_start.stderr(predicate::str::contains("web.port is read when the service starts"));
 
     assert_eq!(setup.stdout(&["settings", "list"]), "No stored settings.\n");
+}
+
+#[rstest]
+#[case::no_scheme("yokoku.home.lan")]
+#[case::no_host("https://")]
+#[case::other_scheme("ftp://yokoku.home.lan")]
+#[case::script("javascript:alert(1)")]
+#[case::space_in_host("https://yokoku home.lan")]
+fn a_web_address_that_is_not_an_http_link_is_refused(#[case] address: &str) {
+    let setup = setup();
+
+    let refused = setup.command().args(["settings", "set", "web.url", address]).assert().failure();
+
+    refused.stderr(predicate::str::contains("web.url cannot be"));
+    assert_eq!(setup.stdout(&["settings", "list"]), "No stored settings.\n");
+}
+
+#[test]
+fn a_web_address_is_stored_as_a_link() {
+    let setup = setup();
+
+    setup.command().args(["settings", "set", "web.url", "http://yokoku.home.lan:8080"]).assert().success();
+
+    assert_eq!(setup.stdout(&["settings", "get", "web.url"]), "\"http://yokoku.home.lan:8080/\"\n");
 }
 
 #[test]

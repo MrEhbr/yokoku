@@ -4,22 +4,21 @@ pub mod ports;
 
 use std::{
     collections::{HashMap, hash_map::Entry},
-    fmt,
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use async_trait::async_trait;
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use yokoku_domain::{
     Artwork, ArtworkKind, Clock, EpisodeRef, EpisodeSpan, ExternalId, FileTarget, ItemId, ItemName, Live, Movie,
-    Series,
+    Series, StorageError,
     events::{DownloadCompleted, Event, FilesImported, ImportFailed, ImportNeedsReview, TorrentAdded},
 };
 
-use self::ports::{Notification, NotificationKind, Notifier, NotifyError};
+use self::ports::{Notification, NotificationKind, NotificationLine, Notifier, NotifyError};
 use crate::{
     events::{HandlerError, Subscriber},
     jobs::{Job, JobError},
@@ -32,6 +31,8 @@ use crate::{
 const QUIET: SignedDuration = SignedDuration::from_secs(30);
 /// Sends tried before a notification is dropped.
 const ATTEMPTS: u32 = 5;
+/// Episodes a sample notification lists.
+const SAMPLE_EPISODES: usize = 5;
 
 /// Which events notify.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -115,6 +116,13 @@ impl Item {
         }
     }
 
+    fn series(&self) -> Option<&Series> {
+        match self {
+            Self::Series(series) => Some(series),
+            Self::Movie(_) => None,
+        }
+    }
+
     fn artwork(&self) -> (ExternalId, &Artwork) {
         match self {
             Self::Series(series) => (series.source, &series.artwork),
@@ -128,7 +136,8 @@ enum Subject {
     Episodes(EpisodeSpan),
     /// A torrent's name, and the season of its files whose names give none.
     Torrent(String, Option<u16>),
-    Text(String),
+    /// A file to import, and why its import failed.
+    File(String, Option<String>),
     Movie,
 }
 
@@ -150,7 +159,7 @@ impl Subject {
                     _ => season.map(Line::Season).into_iter().collect(),
                 }
             },
-            (Self::Text(text), _) => vec![Line::Text(text)],
+            (Self::File(name, reason), _) => vec![Line::File(name, reason)],
             (Self::Torrent(..) | Self::Movie, _) => Vec::new(),
         }
     }
@@ -163,6 +172,7 @@ enum Line {
     Episode(EpisodeRef, String),
     Season(u16),
     Text(String),
+    File(String, Option<String>),
 }
 
 impl Line {
@@ -172,13 +182,14 @@ impl Line {
     }
 }
 
-impl fmt::Display for Line {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Episode(episode, title) if title.is_empty() => write!(f, "{episode}"),
-            Self::Episode(episode, title) => write!(f, "{episode} · {title}"),
-            Self::Season(season) => write!(f, "Season {season}"),
-            Self::Text(text) => f.write_str(text),
+impl From<&Line> for NotificationLine {
+    fn from(line: &Line) -> Self {
+        match line {
+            Line::Episode(episode, title) if title.is_empty() => Self::Text(episode.to_string()),
+            Line::Episode(episode, title) => Self::Text(format!("{episode} · {title}")),
+            Line::Season(season) => Self::Text(format!("Season {season}")),
+            Line::Text(text) => Self::Text(text.clone()),
+            Line::File(name, reason) => Self::File { name: name.clone(), reason: reason.clone() },
         }
     }
 }
@@ -189,6 +200,7 @@ struct Batch {
     item: Option<ItemId>,
     title: String,
     image: Option<String>,
+    poster: Option<String>,
     lines: Vec<Line>,
     last: Timestamp,
     failed_attempts: u32,
@@ -212,8 +224,6 @@ impl Batch {
     fn summary(&self) -> String {
         let title = self.kind.title();
         match self.lines.as_slice() {
-            [Line::Episode(episode, _)] => format!("{title} {episode}"),
-            [line @ Line::Season(_)] => format!("{title} {line}"),
             [] | [_] => title.to_owned(),
             lines if lines.iter().all(|line| matches!(line, Line::Episode(..))) => {
                 format!("{title} {} episodes", lines.len())
@@ -238,9 +248,11 @@ impl Batch {
             kind: self.kind,
             title: self.title.clone(),
             summary: self.summary(),
-            lines: self.lines.iter().map(Line::to_string).collect(),
+            lines: self.lines.iter().map(NotificationLine::from).collect(),
             image: self.image.clone(),
+            poster: self.poster.clone(),
             link: web_url.and_then(|url| self.link(url)),
+            test: false,
         }
     }
 }
@@ -270,12 +282,82 @@ impl Notifications {
         })
     }
 
+    /// One notification of each kind, like those about the series whose last episode aired most
+    /// recently: an import of its last `SAMPLE_EPISODES` aired episodes, a grab of the last one, a
+    /// download of its season, and an import of a file of it to review and one that failed. About a
+    /// movie when no series has aired; none for an empty library.
+    pub async fn samples(&self, web_url: Option<&str>) -> Result<Vec<Notification>, StorageError> {
+        let now = self.clock.now();
+        let today = now.date();
+        let aired = |series: &Series| -> Vec<(EpisodeRef, Date)> {
+            series
+                .numbered_episodes()
+                .filter(|(episode, _)| episode.season > 0)
+                .filter_map(|(episode, found)| Some((episode, found.air_date.filter(|date| *date <= today)?)))
+                .collect()
+        };
+        let latest = self.series.all().await?.into_iter().filter_map(|series| {
+            let episodes = aired(&series);
+            Some((episodes.iter().map(|(_, date)| *date).max()?, episodes, series))
+        });
+        let (item, imported, last) = match latest.max_by_key(|(date, ..)| *date) {
+            Some((_, episodes, series)) => {
+                let recent = &episodes[episodes.len().saturating_sub(SAMPLE_EPISODES)..];
+                let imported = recent.iter().map(|&(episode, _)| Line::episode(episode, Some(&series))).collect();
+                let last = recent.last().map(|&(episode, _)| episode);
+                (Item::Series(series), imported, last)
+            },
+            None => match self.movies.all().await?.into_iter().next() {
+                Some(movie) => (Item::Movie(movie), Vec::new(), None),
+                None => return Ok(Vec::new()),
+            },
+        };
+        let file = match last {
+            Some(episode) => format!("{} - {episode}.mkv", item.name()),
+            None => format!("{}.mkv", item.name()),
+        };
+        let grabbed = last.map(|episode| Line::episode(episode, item.series())).into_iter().collect();
+        let downloaded = last.map(|episode| Line::Season(episode.season)).into_iter().collect();
+        let now = now.timestamp();
+        Ok([
+            self.batch(NotificationKind::Imported, Some(&item), imported, now),
+            self.batch(NotificationKind::Grabbed, Some(&item), grabbed, now),
+            self.batch(NotificationKind::Downloaded, Some(&item), downloaded, now),
+            self.batch(NotificationKind::NeedsReview, None, vec![Line::File(file.clone(), None)], now),
+            self.batch(
+                NotificationKind::Failed,
+                None,
+                vec![Line::File(file, Some("no space left on device".to_owned()))],
+                now,
+            ),
+        ]
+        .iter()
+        .map(|batch| batch.notification(web_url))
+        .collect())
+    }
+
+    /// A batch of `kind` about `item`, or about no item.
+    fn batch(&self, kind: NotificationKind, item: Option<&Item>, lines: Vec<Line>, now: Timestamp) -> Batch {
+        Batch {
+            kind,
+            item: item.map(Item::id),
+            title: item.map_or_else(|| kind.title().to_owned(), Item::name),
+            image: item.and_then(|item| self.image(item)),
+            poster: item.and_then(|item| self.artwork_url(item, ArtworkKind::Poster)),
+            lines,
+            last: now,
+            failed_attempts: 0,
+        }
+    }
+
     /// The item's backdrop, or its poster without one.
     fn image(&self, item: &Item) -> Option<String> {
+        self.artwork_url(item, ArtworkKind::Backdrop).or_else(|| self.artwork_url(item, ArtworkKind::Poster))
+    }
+
+    fn artwork_url(&self, item: &Item, kind: ArtworkKind) -> Option<String> {
         let (source, artwork) = item.artwork();
-        [ArtworkKind::Backdrop, ArtworkKind::Poster]
-            .into_iter()
-            .find_map(|kind| self.artwork.url(source, kind, artwork.get(kind)?))
+        self.artwork.url(source, kind, artwork.get(kind)?)
     }
 }
 
@@ -300,11 +382,11 @@ impl Subscriber for Notifications {
                 .collect(),
             Event::ImportNeedsReview(ImportNeedsReview { source, .. }) if settings.needs_review => {
                 let file = source.file_name().unwrap_or_default().to_string_lossy();
-                vec![(NotificationKind::NeedsReview, None, Subject::Text(file.into()))]
+                vec![(NotificationKind::NeedsReview, None, Subject::File(file.into(), None))]
             },
             Event::ImportFailed(ImportFailed { source, reason, .. }) if settings.failed => {
                 let file = source.file_name().unwrap_or_default().to_string_lossy();
-                vec![(NotificationKind::Failed, None, Subject::Text(format!("{file}: {reason}")))]
+                vec![(NotificationKind::Failed, None, Subject::File(file.into(), Some(reason.clone())))]
             },
             Event::TorrentAdded(TorrentAdded { name, item, .. }) if settings.grabbed => {
                 vec![(NotificationKind::Grabbed, *item, Subject::Torrent(name.clone(), None))]
@@ -328,15 +410,7 @@ impl Subscriber for Notifications {
             let index = match pending.iter().position(|batch| batch.is_for(kind, key)) {
                 Some(index) => index,
                 None => {
-                    pending.push(Batch {
-                        kind,
-                        item: key,
-                        title: item.map_or_else(|| kind.title().to_owned(), Item::name),
-                        image: item.and_then(|item| self.image(item)),
-                        lines: Vec::new(),
-                        last: now,
-                        failed_attempts: 0,
-                    });
+                    pending.push(self.batch(kind, item, Vec::new(), now));
                     pending.len() - 1
                 },
             };

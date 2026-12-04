@@ -1,14 +1,20 @@
 //! The configuration as the web's Settings page reaches it.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use serde_json::Value;
+use url::Url;
 use yokoku_core::{
     downloads::{
         DownloadError,
         ports::{DownloadClient, Indexer},
     },
     integrations::ports::MediaServer,
-    notifications::ports::{Notification, NotificationKind, Notifier},
+    notifications::{
+        Notifications,
+        ports::{Notification, NotificationKind, Notifier},
+    },
 };
 use yokoku_domain::{Live, StorageError};
 use yokoku_infra::{
@@ -48,20 +54,50 @@ impl SettingsAccess for Settings {
     }
 }
 
+/// The settings, and the library a test notification is about.
+pub struct Connections {
+    pub settings: Settings,
+    pub notifications: Arc<Notifications>,
+}
+
+/// Kinds a test notification is sent for.
+const TESTED: &[NotificationKind] = &[NotificationKind::Imported];
+
+impl Connections {
+    /// Sends a test notification of each `TESTED` kind about the library through `notifier`, or a
+    /// greeting for an empty library; stops at the first that fails.
+    async fn send_tests(&self, notifier: &dyn Notifier, web_url: Option<&str>) -> Result<(), String> {
+        let mut samples = self.notifications.samples(web_url).await.map_err(|error| {
+            tracing::error!(error = %error, "reading the library for a test notification failed");
+            "The library could not be read; the server log has the cause".to_owned()
+        })?;
+        samples.retain(|sample| TESTED.contains(&sample.kind));
+        if samples.is_empty() {
+            samples.push(Notification {
+                kind: NotificationKind::Imported,
+                title: "Yokoku".to_owned(),
+                summary: "Notifications from Yokoku arrive here.".to_owned(),
+                lines: Vec::new(),
+                image: None,
+                poster: None,
+                link: web_url.map(str::to_owned),
+                test: false,
+            });
+        }
+        for sample in samples {
+            notifier.send(&Notification { test: true, ..sample }).await.map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
+
 /// Reaches Transmission, Jellyfin or Jackett, or sends a test notification through ntfy or
 /// Telegram, with settings that are not stored yet.
 #[async_trait]
-impl ConnectionTest for Settings {
+impl ConnectionTest for Connections {
     async fn test(&self, connection: Connection, changes: Vec<(String, Option<Value>)>) -> Result<String, String> {
-        let config = self.preview(&changes).await.map_err(message)?;
-        let test = Notification {
-            kind: NotificationKind::Imported,
-            title: "Yokoku".to_owned(),
-            summary: "Notifications from Yokoku arrive here.".to_owned(),
-            lines: Vec::new(),
-            image: None,
-            link: config.web.url.clone(),
-        };
+        let config = self.settings.preview(&changes).await.map_err(message)?;
+        let web_url = config.web.url.as_ref().map(Url::as_str);
         match connection {
             Connection::Transmission => TransmissionClient::new(Live::fixed(config.transmission.clone()))
                 .version()
@@ -82,11 +118,7 @@ impl ConnectionTest for Settings {
                 let Some(topic) = ntfy.topic.clone() else {
                     return Err("Set the topic first".to_owned());
                 };
-                NtfyClient::new(Live::fixed(ntfy.clone()))
-                    .send(&test)
-                    .await
-                    .map(|()| topic)
-                    .map_err(|error| error.to_string())
+                self.send_tests(&NtfyClient::new(Live::fixed(ntfy.clone())), web_url).await.map(|()| topic)
             },
             Connection::Telegram => {
                 let telegram = &config.notifications.telegram;
@@ -96,11 +128,7 @@ impl ConnectionTest for Settings {
                 let Some(chat) = telegram.chat_id.clone() else {
                     return Err("Set the chat first".to_owned());
                 };
-                TelegramClient::new(Live::fixed(telegram.clone()))
-                    .send(&test)
-                    .await
-                    .map(|()| chat)
-                    .map_err(|error| error.to_string())
+                self.send_tests(&TelegramClient::new(Live::fixed(telegram.clone())), web_url).await.map(|()| chat)
             },
         }
     }

@@ -8,6 +8,7 @@ use crate::{
     integrations::{Ratings, Rescans},
     library::{Artworks, Calendar, Library, MetadataService},
     media::{Deleter, Importer, Prober, Renamer, Reviewer, RootFolders, Scanner},
+    notifications::Notifications,
 };
 
 /// The use cases the web UI, the CLI and jobs call, wired by the composition root.
@@ -29,6 +30,7 @@ pub struct Services {
     pub rescans: Arc<Rescans>,
     pub ratings: Arc<Ratings>,
     pub metadata: Arc<MetadataService>,
+    pub notifications: Arc<Notifications>,
     pub clock: Arc<dyn Clock>,
     /// Wakes after this process changes downloads or imports.
     pub queue_changes: QueueChanges,

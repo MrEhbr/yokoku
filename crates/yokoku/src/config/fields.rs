@@ -334,7 +334,7 @@ impl Config {
                 "web.url",
                 "Web address",
                 "The address you open Yokoku at; notifications link to it.",
-                Control::text("http://192.168.1.10:8080"),
+                Control::text("https://yokoku.home.lan"),
             ),
             Field::new(
                 Section::Server,

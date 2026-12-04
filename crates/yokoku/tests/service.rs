@@ -1158,3 +1158,34 @@ async fn searching_asks_for_a_tmdb_token_until_one_is_set() {
 
     assert!(!search.starts_with("HTTP/1.1 200") && search.contains("Set a TMDB token"), "{search}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_test_notification_is_one_import_about_the_library_or_a_greeting_for_an_empty_one() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    let ntfy = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200)).mount(&ntfy).await;
+    let url = ntfy.uri();
+    let env = [("YOKOKU__NOTIFICATIONS__NTFY__URL", url.as_str()), ("YOKOKU__NOTIFICATIONS__NTFY__TOPIC", "yokoku")];
+    let library_dir = tempfile::tempdir().unwrap();
+    seed(&library_dir.path().join("yokoku.db")).await;
+    let library = Service::start_with(library_dir.path(), &env);
+    let empty_dir = tempfile::tempdir().unwrap();
+    let empty = Service::start_with(empty_dir.path(), &env);
+
+    let about_library = library.post_json("/api/settings/test", r#"{"connection":"ntfy","changes":[]}"#);
+    let greeting = empty.post_json("/api/settings/test", r#"{"connection":"ntfy","changes":[]}"#);
+
+    assert!(about_library.starts_with("HTTP/1.1 200") && about_library.contains("yokoku"), "{about_library}");
+    assert!(greeting.starts_with("HTTP/1.1 200"), "{greeting}");
+    let sent: Vec<(String, serde_json::Value)> = ntfy
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.body_json::<serde_json::Value>().unwrap())
+        .map(|body| (body["title"].as_str().unwrap().to_owned(), body["tags"].clone()))
+        .collect();
+    let tags = serde_json::json!(["white_check_mark", "test_tube"]);
+    assert_eq!(sent, [("Frieren (2023)".to_owned(), tags.clone()), ("Yokoku".to_owned(), tags)]);
+}

@@ -1,6 +1,7 @@
 use std::{ops::Deref, path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
+use url::Url;
 use yokoku_core::{
     Services,
     downloads::{Downloads, ReleaseSearch, SyncActiveDownloads},
@@ -29,7 +30,7 @@ use yokoku_web::{AddSettings, AppState};
 
 use crate::{
     background::Background,
-    config::{Config, Settings},
+    config::{Config, Connections, Settings},
 };
 
 /// The use cases wired to their adapters, each reading the settings in effect when it runs.
@@ -146,7 +147,7 @@ impl App {
             db.clone(),
             artwork_source,
             settings.live(|config| config.notifications.events.clone()),
-            settings.live(|config| config.web.url.clone()),
+            settings.live(|config| config.web.url.as_ref().map(Url::to_string)),
             clock.clone(),
         ));
         let subscribers: Vec<Arc<dyn Subscriber>> = vec![
@@ -178,7 +179,7 @@ impl App {
             rescans.clone(),
             Arc::new(WatchSync::new(jellyfin, db.clone(), db.clone(), db.clone())),
             ratings.clone(),
-            notifications,
+            notifications.clone(),
         ];
 
         let services = Services {
@@ -209,6 +210,7 @@ impl App {
             ratings,
             metadata,
             artworks,
+            notifications,
         };
         let app = Self { services, settings: settings.clone() };
         let background = Background::new(log, events, subscribers, jobs, &settings)?;
@@ -222,7 +224,10 @@ impl From<&App> for AppState {
         Self {
             services: app.services.clone(),
             settings: Arc::new(app.settings.clone()),
-            connections: Arc::new(app.settings.clone()),
+            connections: Arc::new(Connections {
+                settings: app.settings.clone(),
+                notifications: app.services.notifications.clone(),
+            }),
             add: Arc::new(AddSettings {
                 tmdb_token_set: app.settings.live(|config| config.metadata.tmdb.token.is_some()),
                 monitor: app.settings.live(|config| config.add.monitor),

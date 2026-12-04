@@ -3,29 +3,24 @@
 mod ntfy;
 mod telegram;
 
-use std::fmt::Write;
-
 use async_trait::async_trait;
 pub use ntfy::{NtfyClient, NtfySettings};
 use serde::{Deserialize, Serialize};
 pub use telegram::{TelegramClient, TelegramSettings};
-use yokoku_core::notifications::ports::{Notification, Notifier, NotifyError};
+use yokoku_core::notifications::ports::{Notification, NotificationKind, Notifier, NotifyError};
 use yokoku_domain::Live;
 
-/// Lines a notification lists; the rest are counted.
-const LISTED: usize = 10;
+/// Grabs and downloads: shown without the backdrop.
+fn is_compact(kind: NotificationKind) -> bool {
+    matches!(kind, NotificationKind::Grabbed | NotificationKind::Downloaded)
+}
 
-/// The summary, then up to `LISTED` lines and a count of the rest.
-fn message(notification: &Notification) -> String {
-    let mut message = notification.summary.clone();
-    for line in notification.lines.iter().take(LISTED) {
-        message.push('\n');
-        message.push_str(line);
+/// The label of the button that opens `link`.
+fn open_label(kind: NotificationKind) -> &'static str {
+    match kind {
+        NotificationKind::NeedsReview | NotificationKind::Failed => "Open Queue",
+        NotificationKind::Imported | NotificationKind::Grabbed | NotificationKind::Downloaded => "Open in Yokoku",
     }
-    if notification.lines.len() > LISTED {
-        _ = write!(message, "\n…and {} more", notification.lines.len() - LISTED);
-    }
-    message
 }
 
 /// The service notifications go through.

@@ -12,7 +12,7 @@ use yokoku_core::{
     library::ports::{ArtworkSource, MetadataError, MovieRepo, SeriesRepo},
     notifications::{
         NotificationSettings, Notifications,
-        ports::{Notification, NotificationKind, Notifier, NotifyError},
+        ports::{Notification, NotificationKind, NotificationLine, Notifier, NotifyError},
     },
 };
 use yokoku_domain::{
@@ -107,7 +107,7 @@ impl Setup {
     /// What was sent, without images and links.
     fn sent_text(&self) -> Vec<Notification> {
         let sent = self.notifier.sent().into_iter();
-        sent.map(|notification| Notification { image: None, link: None, ..notification }).collect()
+        sent.map(|notification| Notification { image: None, poster: None, link: None, ..notification }).collect()
     }
 
     /// An import of `episodes` of season 1 of Frieren, a file each.
@@ -140,18 +140,26 @@ async fn setup() -> Setup {
     setup_with(NotificationSettings::default(), None).await
 }
 
-/// Frieren has twelve episodes in season 1, named `Episode N` but for the untitled fifth, and a
-/// backdrop and poster; Dune only a poster.
+/// Frieren has twelve episodes in season 1, named `Episode N` but for the untitled fifth, weekly
+/// from 2023-09-29 with the last two not aired yet, and a backdrop and poster; Dune only a poster.
 async fn setup_with(settings: NotificationSettings, web_url: Option<&str>) -> Setup {
     let db = Database::open_in_memory().await.unwrap();
-    let season: &[Option<Date>] = &[None; 12];
+    let season: Vec<Option<Date>> = (0..12)
+        .map(|week| {
+            Some(if week < 10 {
+                date(2023, 9, 29) + SignedDuration::from_hours(24 * 7 * week)
+            } else {
+                date(2027, 1, 1)
+            })
+        })
+        .collect();
     let artwork = Artwork {
         poster: Some("/frieren-poster.jpg".into()),
         backdrop: Some("/frieren-backdrop.jpg".into()),
         logo: None,
     };
     let mut frieren = Series::new(
-        SeriesMetadata { artwork, ..series_metadata(209867, "Frieren", SourceStatus::Returning, &[(1, season)]) },
+        SeriesMetadata { artwork, ..series_metadata(209867, "Frieren", SourceStatus::Returning, &[(1, &season)]) },
         ItemFolder::new("/tv".into(), "Frieren (2023)".into()).unwrap(),
         MonitorPreset::All,
         date(2023, 9, 29),
@@ -203,10 +211,20 @@ fn notification(kind: NotificationKind, title: &str, summary: &str, lines: &[&st
         kind,
         title: title.to_owned(),
         summary: summary.to_owned(),
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        lines: texts(lines),
         image: None,
+        poster: None,
         link: None,
+        test: false,
     }
+}
+
+fn texts(lines: &[&str]) -> Vec<NotificationLine> {
+    lines.iter().map(|line| NotificationLine::Text((*line).to_owned())).collect()
+}
+
+fn file(name: &str, reason: Option<&str>) -> NotificationLine {
+    NotificationLine::File { name: name.to_owned(), reason: reason.map(str::to_owned) }
 }
 
 #[tokio::test]
@@ -266,17 +284,17 @@ async fn each_kind_about_each_item_is_its_own_notification_oldest_first() {
     assert_eq!(
         setup.sent_text(),
         [
-            notification(NotificationKind::Imported, "Frieren (2023)", "Imported S01E01", &["S01E01 · Episode 1"]),
-            notification(NotificationKind::Grabbed, "Frieren (2023)", "Grabbed S01E02", &["S01E02 · Episode 2"]),
+            notification(NotificationKind::Imported, "Frieren (2023)", "Imported", &["S01E01 · Episode 1"]),
+            notification(NotificationKind::Grabbed, "Frieren (2023)", "Grabbed", &["S01E02 · Episode 2"]),
             notification(NotificationKind::Imported, "Dune", "Imported", &[]),
         ]
     );
 }
 
 #[rstest]
-#[case::named_episode(|setup: &Setup| setup.episodes([4]).into(), "Imported S01E04", &["S01E04 · Episode 4"])]
-#[case::untitled_episode(|setup: &Setup| setup.episodes([5]).into(), "Imported S01E05", &["S01E05"])]
-#[case::episode_not_in_the_series(|setup: &Setup| setup.episodes([30]).into(), "Imported S01E30", &["S01E30"])]
+#[case::named_episode(|setup: &Setup| setup.episodes([4]).into(), "Imported", &["S01E04 · Episode 4"])]
+#[case::untitled_episode(|setup: &Setup| setup.episodes([5]).into(), "Imported", &["S01E05"])]
+#[case::episode_not_in_the_series(|setup: &Setup| setup.episodes([30]).into(), "Imported", &["S01E30"])]
 #[case::multi_episode_file(
     |setup: &Setup| {
         let span = EpisodeSpan::new(1, 1, 2).unwrap();
@@ -288,12 +306,12 @@ async fn each_kind_about_each_item_is_its_own_notification_oldest_first() {
 )]
 #[case::grabbed_release(
     |setup: &Setup| grabbed("Frieren.S01E04.1080p.WEB-DL-GROUP", Some(ItemId::Series(setup.frieren))).into(),
-    "Grabbed S01E04",
+    "Grabbed",
     &["S01E04 · Episode 4"]
 )]
 #[case::downloaded_season_pack(
     |setup: &Setup| downloaded("Frieren S01 1080p", Some(ItemId::Series(setup.frieren)), Some(1)).into(),
-    "Downloaded Season 1",
+    "Downloaded",
     &["Season 1"]
 )]
 #[case::downloaded_without_a_season(
@@ -315,7 +333,7 @@ async fn a_series_notification_lists_episodes_by_their_library_names(
     let sent = setup.sent_text();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!((sent[0].title.as_str(), sent[0].summary.as_str()), ("Frieren (2023)", summary));
-    assert_eq!(sent[0].lines, lines);
+    assert_eq!(sent[0].lines, texts(lines));
 }
 
 #[rstest]
@@ -342,7 +360,10 @@ async fn a_movie_notification_lists_nothing(
 #[rstest]
 #[case::needs_review(
     needs_review("Frieren.S01E05.mkv").into(),
-    notification(NotificationKind::NeedsReview, "Import needs review", "Import needs review", &["Frieren.S01E05.mkv"])
+    Notification {
+        lines: vec![file("Frieren.S01E05.mkv", None)],
+        ..notification(NotificationKind::NeedsReview, "Import needs review", "Import needs review", &[])
+    }
 )]
 #[case::failed(
     ImportFailed {
@@ -351,12 +372,10 @@ async fn a_movie_notification_lists_nothing(
         reason: "no space left on device".into(),
     }
     .into(),
-    notification(
-        NotificationKind::Failed,
-        "Import failed",
-        "Import failed",
-        &["Frieren.S01E05.mkv: no space left on device"]
-    )
+    Notification {
+        lines: vec![file("Frieren.S01E05.mkv", Some("no space left on device"))],
+        ..notification(NotificationKind::Failed, "Import failed", "Import failed", &[])
+    }
 )]
 #[case::grabbed(
     grabbed("Frieren S01 1080p", None).into(),
@@ -384,17 +403,30 @@ async fn an_event_about_no_item_in_the_library_is_titled_by_its_kind(
 }
 
 #[rstest]
-#[case::backdrop(|setup: &Setup| setup.episodes([1]).into(), Some("https://img/frieren-backdrop.jpg"))]
-#[case::poster_without_a_backdrop(|setup: &Setup| setup.dune_imported().into(), Some("https://img/dune-poster.jpg"))]
-#[case::no_item(|_: &Setup| needs_review("a.mkv").into(), None)]
+#[case::backdrop(
+    |setup: &Setup| setup.episodes([1]).into(),
+    Some("https://img/frieren-backdrop.jpg"),
+    Some("https://img/frieren-poster.jpg")
+)]
+#[case::poster_without_a_backdrop(
+    |setup: &Setup| setup.dune_imported().into(),
+    Some("https://img/dune-poster.jpg"),
+    Some("https://img/dune-poster.jpg")
+)]
+#[case::no_item(|_: &Setup| needs_review("a.mkv").into(), None, None)]
 #[tokio::test]
-async fn the_image_is_the_items_backdrop_or_poster(#[case] event: fn(&Setup) -> Event, #[case] image: Option<&str>) {
+async fn the_image_is_the_backdrop_or_poster_and_the_poster_is_sent_too(
+    #[case] event: fn(&Setup) -> Event,
+    #[case] image: Option<&str>,
+    #[case] poster: Option<&str>,
+) {
     let setup = setup().await;
 
     setup.handle(event(&setup)).await;
     setup.send_after_quiet().await;
 
-    assert_eq!(setup.notifier.sent()[0].image.as_deref(), image);
+    let sent = &setup.notifier.sent()[0];
+    assert_eq!((sent.image.as_deref(), sent.poster.as_deref()), (image, poster));
 }
 
 #[rstest]
@@ -433,7 +465,7 @@ async fn a_line_repeated_in_one_batch_is_listed_once() {
     setup.handle(setup.episodes([1, 2])).await;
     setup.send_after_quiet().await;
 
-    assert_eq!(setup.sent_text()[0].lines, ["S01E01 · Episode 1", "S01E02 · Episode 2"]);
+    assert_eq!(setup.sent_text()[0].lines, texts(&["S01E01 · Episode 1", "S01E02 · Episode 2"]));
 }
 
 #[tokio::test]
@@ -507,4 +539,91 @@ async fn without_a_notification_service_waiting_notifications_are_dropped() {
     setup.send_after_quiet().await;
 
     assert!(setup.notifier.sent().is_empty());
+}
+
+#[tokio::test]
+async fn samples_are_one_of_each_kind_about_the_series_that_aired_last() {
+    let setup = setup_with(NotificationSettings::default(), None).await;
+
+    let samples = setup.notifications.samples(Some("http://yokoku.lan")).await.unwrap();
+
+    let about_frieren = |notification| Notification {
+        image: Some("https://img/frieren-backdrop.jpg".to_owned()),
+        poster: Some("https://img/frieren-poster.jpg".to_owned()),
+        link: Some(format!("http://yokoku.lan/series/{}", setup.frieren)),
+        ..notification
+    };
+    let about_the_queue =
+        |notification| Notification { link: Some("http://yokoku.lan/queue".to_owned()), ..notification };
+    let sample_file = "Frieren (2023) - S01E10.mkv";
+    assert_eq!(
+        samples,
+        [
+            about_frieren(notification(
+                NotificationKind::Imported,
+                "Frieren (2023)",
+                "Imported 5 episodes",
+                &[
+                    "S01E06 · Episode 6",
+                    "S01E07 · Episode 7",
+                    "S01E08 · Episode 8",
+                    "S01E09 · Episode 9",
+                    "S01E10 · Episode 10"
+                ]
+            )),
+            about_frieren(notification(
+                NotificationKind::Grabbed,
+                "Frieren (2023)",
+                "Grabbed",
+                &["S01E10 · Episode 10"]
+            )),
+            about_frieren(notification(NotificationKind::Downloaded, "Frieren (2023)", "Downloaded", &["Season 1"])),
+            about_the_queue(Notification {
+                lines: vec![file(sample_file, None)],
+                ..notification(NotificationKind::NeedsReview, "Import needs review", "Import needs review", &[])
+            }),
+            about_the_queue(Notification {
+                lines: vec![file(sample_file, Some("no space left on device"))],
+                ..notification(NotificationKind::Failed, "Import failed", "Import failed", &[])
+            }),
+        ]
+    );
+    assert!(setup.notifier.sent().is_empty());
+}
+
+#[tokio::test]
+async fn samples_are_about_a_movie_while_no_series_has_aired() {
+    let setup = setup().await;
+    setup.clock.advance(SignedDuration::from_hours(-24 * 365 * 4));
+
+    let samples = setup.notifications.samples(None).await.unwrap();
+
+    let titles: Vec<_> =
+        samples.iter().map(|sample| (sample.kind, sample.title.as_str(), sample.lines.clone())).collect();
+    assert_eq!(
+        titles,
+        [
+            (NotificationKind::Imported, "Dune", vec![]),
+            (NotificationKind::Grabbed, "Dune", vec![]),
+            (NotificationKind::Downloaded, "Dune", vec![]),
+            (NotificationKind::NeedsReview, "Import needs review", vec![file("Dune.mkv", None)]),
+            (NotificationKind::Failed, "Import failed", vec![file("Dune.mkv", Some("no space left on device"))]),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_empty_library_has_no_samples() {
+    let db = Database::open_in_memory().await.unwrap();
+    let notifications = Notifications::new(
+        Arc::new(RecordingNotifier::default()),
+        Arc::new(db.clone()),
+        Arc::new(db),
+        Arc::new(ImageServers),
+        Live::fixed(NotificationSettings::default()),
+        Live::fixed(None),
+        Arc::new(TestClock::default()),
+    );
+
+    assert_eq!(notifications.samples(None).await.unwrap(), []);
 }

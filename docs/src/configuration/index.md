@@ -96,7 +96,7 @@ restart.
 
 | Setting | Default | |
 |---|---|---|
-| `web.url` | unset | The address you open Yokoku at, like `https://yokoku.home.lan`; notifications link to the series, movie or Queue there. It can be stored and applies at once. |
+| `web.url` | unset | The address you open Yokoku at, an `http://` or `https://` link like `https://yokoku.home.lan`; notifications link to it. It can be stored and applies at once. |
 
 ## Root Folders
 

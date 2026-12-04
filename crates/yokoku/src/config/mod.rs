@@ -30,6 +30,7 @@ pub use crate::config::{
     log::{LogConfig, LogFormat, LogOutput},
     sections::{AddConfig, DatabaseConfig, EventsConfig, NotificationsConfig, RootConfig, WebConfig},
     settings::Settings,
+    web::Connections,
 };
 
 const ENV_PREFIX: &str = "YOKOKU";
@@ -89,7 +90,7 @@ impl Config {
     /// Fails on a setting that would only fail later, when used.
     pub fn validate(&self) -> Result<()> {
         self.metadata.tvdb_language()?;
-        Ok(())
+        self.web.validate()
     }
 
     /// The value of a known setting, e.g. `import.mode`, as JSON: `"copy"`, `14`; a secret masked.

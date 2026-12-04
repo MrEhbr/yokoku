@@ -31,7 +31,7 @@ path = "/data/yokoku.db"
 host = "0.0.0.0"
 port = 8080
 # The address you open Yokoku at, such as https://yokoku.home.lan; notifications link to it.
-# url = "http://192.168.1.10:8080"
+# url = "https://yokoku.home.lan"
 
 # Restart needed.
 [events]

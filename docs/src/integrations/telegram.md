@@ -24,8 +24,9 @@ through** on the Settings page's **Notifications**.
    sent. A group's id starts with `-`. A public channel can use its
    `@name` instead.
 
-**Send test notification** under **Telegram** shows *Sent a test
-notification to* the chat, or why it failed:
+**Send test notification** under **Telegram** sends a notification about a
+series in your library, as for an import, marked as a test, and shows *Sent a
+test notification to* the chat, or why it failed:
 
 | Message | Cause |
 |---|---|
@@ -42,5 +43,11 @@ the one under **Send through**.
 ## What Notifies
 
 The same switches as for ntfy choose [what notifies](./ntfy.md#what-notifies).
-Each notification's title is in bold. Imports that need review and failed
-imports ring; the others arrive silently.
+An import shows the backdrop of the series or movie, its title and the
+episodes by name; a grab or download is a short message without the picture.
+With [`web.url`](../configuration/index.md#web-address) set, an import's **Open
+in Yokoku** button opens the series or movie, a grab's or download's title does
+the same, and **Open Queue** opens the **Queue** for imports to review or that
+failed.
+
+Imports that need review and failed imports ring; the others arrive silently.
