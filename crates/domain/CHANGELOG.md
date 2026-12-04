@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.13.0](https://github.com/MrEhbr/yokoku/compare/v0.8.0..v0.13.0) - 2026-12-04
+
+### Bug Fixes
+
+- **(downloads)** track a torrent added again after it left the client - ([edad4cc](https://github.com/MrEhbr/yokoku/commit/edad4cc740885f83e5a292d28354014115c46ad5)) `+206 / -95 across 14 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 1 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 1 commit(s) parsed as conventional.
+- Diff totals: +206 / -95 across 14 file change(s) (sum across commits, may double-count files touched in multiple commits).
+- 58 day(s) since the previous release.
+
 ## [0.8.0](https://github.com/MrEhbr/yokoku/compare/v0.7.0..v0.8.0) - 2026-10-07
 
 ### Features
