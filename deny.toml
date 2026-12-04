@@ -8,6 +8,7 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "warn"
 ignore = [
     { id = "RUSTSEC-2026-0459", reason = "sqlx-sqlite 0.9.0 pins libsqlite3-sys 0.37; yokoku opens only its own database" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no fixed release; dioxus-server 0.7.10, the latest stable Dioxus, depends on it" },
 ]
 
 [licenses]
