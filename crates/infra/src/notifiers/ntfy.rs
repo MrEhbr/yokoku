@@ -58,11 +58,12 @@ impl Notifier for NtfyClient {
     async fn send(&self, notification: &Notification) -> Result<(), NotifyError> {
         let settings = self.settings.current();
         let topic = settings.topic.as_deref().ok_or(NotifyError::NotConfigured)?;
+        let text = super::message(notification);
         let message = Message {
             topic,
             title: &notification.title,
-            message: &notification.message,
-            priority: match notification.priority {
+            message: &text,
+            priority: match notification.kind.priority() {
                 Priority::Normal => 3,
                 Priority::High => 4,
             },

@@ -68,9 +68,9 @@ impl Notifier for TelegramClient {
         };
         let message = Message {
             chat_id,
-            text: format!("<b>{}</b>\n{}", escape(&notification.title), escape(&notification.message)),
+            text: format!("<b>{}</b>\n{}", escape(&notification.title), escape(&super::message(notification))),
             parse_mode: "HTML",
-            disable_notification: notification.priority == Priority::Normal,
+            disable_notification: notification.kind.priority() == Priority::Normal,
         };
         let url = format!("{}/bot{}/sendMessage", settings.url.trim_end_matches('/'), token.expose());
         let response = self

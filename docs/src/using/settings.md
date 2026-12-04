@@ -61,9 +61,10 @@ value. Type a new value to replace one.
 :   When the background jobs run.
 
 **Server**
-:   The database, listen address, port, logging and event poll interval. These
-    are read when Yokoku starts, so they can't be changed here: set them in the
-    config file or environment and restart.
+:   The web address notifications link to, and the database, listen address,
+    port, logging and event poll interval. All but the web address are read
+    when Yokoku starts, so they can't be changed here: set them in the config
+    file or environment and restart.
 
 ## Test a Connection
 

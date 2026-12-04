@@ -331,6 +331,13 @@ impl Config {
             Field::new(Section::Server, "web.port", "Port", "", Control::ReadOnly),
             Field::new(
                 Section::Server,
+                "web.url",
+                "Web address",
+                "The address you open Yokoku at; notifications link to it.",
+                Control::text("http://192.168.1.10:8080"),
+            ),
+            Field::new(
+                Section::Server,
                 "log.level",
                 "Log level",
                 "RUST_LOG or -v and -q go over it when given.",

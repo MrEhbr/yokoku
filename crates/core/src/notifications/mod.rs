@@ -4,7 +4,8 @@ pub mod ports;
 
 use std::{
     collections::{HashMap, hash_map::Entry},
-    fmt::Write,
+    fmt,
+    path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -13,22 +14,22 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use yokoku_domain::{
-    Clock, FileTarget, ItemId, ItemName, Live,
+    Artwork, ArtworkKind, Clock, EpisodeRef, EpisodeSpan, ExternalId, FileTarget, ItemId, ItemName, Live, Movie,
+    Series,
     events::{DownloadCompleted, Event, FilesImported, ImportFailed, ImportNeedsReview, TorrentAdded},
 };
 
-use self::ports::{Notification, Notifier, NotifyError, Priority};
+use self::ports::{Notification, NotificationKind, Notifier, NotifyError};
 use crate::{
     events::{HandlerError, Subscriber},
     jobs::{Job, JobError},
-    library::ports::{MovieRepo, SeriesRepo},
+    library::ports::{ArtworkSource, MovieRepo, SeriesRepo},
+    media::detect::{EpisodeHint, ParsedName},
 };
 
 /// A notification waits this long without another of its kind about the same item before it is
 /// sent.
 const QUIET: SignedDuration = SignedDuration::from_secs(30);
-/// Lines a notification lists; the rest are counted.
-const LISTED: usize = 10;
 /// Sends tried before a notification is dropped.
 const ATTEMPTS: u32 = 5;
 
@@ -59,23 +60,18 @@ pub struct Notifications {
     notifier: Arc<dyn Notifier>,
     series: Arc<dyn SeriesRepo>,
     movies: Arc<dyn MovieRepo>,
+    artwork: Arc<dyn ArtworkSource>,
     settings: Live<NotificationSettings>,
+    /// The address Yokoku is opened at; notifications link to it when set.
+    web_url: Live<Option<String>>,
     clock: Arc<dyn Clock>,
     /// In the order they started.
     pending: Mutex<Vec<Batch>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Kind {
-    Imported,
-    NeedsReview,
-    Failed,
-    Grabbed,
-    Downloaded,
-}
-
-impl Kind {
-    /// The title of a notification about no one item.
+impl NotificationKind {
+    /// The title of a notification about no one item; for imports, grabs and downloads also the
+    /// word a summary starts with.
     fn title(self) -> &'static str {
         match self {
             Self::Imported => "Imported",
@@ -86,17 +82,7 @@ impl Kind {
         }
     }
 
-    /// The message about one `line`.
-    fn one(self, line: &str) -> String {
-        match self {
-            Self::Imported => format!("Imported {line}"),
-            Self::NeedsReview | Self::Failed => line.to_owned(),
-            Self::Grabbed => format!("Grabbed {line}"),
-            Self::Downloaded => format!("Downloaded {line}"),
-        }
-    }
-
-    /// The first line of a message about `count` lines.
+    /// The summary of a notification of `count` lines.
     fn many(self, count: usize) -> String {
         match self {
             Self::Imported => format!("Imported {count} files"),
@@ -106,47 +92,156 @@ impl Kind {
             Self::Downloaded => format!("Downloaded {count} torrents"),
         }
     }
+}
 
-    fn priority(self) -> Priority {
+/// A series or movie in the library.
+enum Item {
+    Series(Series),
+    Movie(Movie),
+}
+
+impl Item {
+    fn id(&self) -> ItemId {
         match self {
-            Self::NeedsReview | Self::Failed => Priority::High,
-            Self::Imported | Self::Grabbed | Self::Downloaded => Priority::Normal,
+            Self::Series(series) => ItemId::Series(series.id),
+            Self::Movie(movie) => ItemId::Movie(movie.id),
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Series(series) => ItemName::new(&series.title, series.year).to_string(),
+            Self::Movie(movie) => ItemName::new(&movie.title, movie.year).to_string(),
+        }
+    }
+
+    fn artwork(&self) -> (ExternalId, &Artwork) {
+        match self {
+            Self::Series(series) => (series.source, &series.artwork),
+            Self::Movie(movie) => (movie.source, &movie.artwork),
+        }
+    }
+}
+
+/// What an event is about, before its item is looked up.
+enum Subject {
+    Episodes(EpisodeSpan),
+    /// A torrent's name, and the season of its files whose names give none.
+    Torrent(String, Option<u16>),
+    Text(String),
+    Movie,
+}
+
+impl Subject {
+    /// `item` is `None` for an event about no item in the library.
+    fn lines(self, item: Option<&Item>) -> Vec<Line> {
+        match (self, item) {
+            (Self::Episodes(span), Some(Item::Series(series))) => {
+                span.refs().map(|episode| Line::episode(episode, Some(series))).collect()
+            },
+            (Self::Episodes(span), _) => span.refs().map(|episode| Line::episode(episode, None)).collect(),
+            (Self::Torrent(name, _), None) => vec![Line::Text(name)],
+            (Self::Torrent(name, season), Some(Item::Series(series))) => {
+                match ParsedName::parse(Path::new(&name)).episode_hint {
+                    EpisodeHint::Episodes { season, episodes } => episodes
+                        .into_iter()
+                        .map(|episode| Line::episode(EpisodeRef { season, episode }, Some(series)))
+                        .collect(),
+                    _ => season.map(Line::Season).into_iter().collect(),
+                }
+            },
+            (Self::Text(text), _) => vec![Line::Text(text)],
+            (Self::Torrent(..) | Self::Movie, _) => Vec::new(),
+        }
+    }
+}
+
+/// One line of a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Line {
+    /// The title is empty when unknown.
+    Episode(EpisodeRef, String),
+    Season(u16),
+    Text(String),
+}
+
+impl Line {
+    fn episode(episode: EpisodeRef, series: Option<&Series>) -> Self {
+        let title = series.and_then(|series| series.episode(episode)).map(|found| found.title.clone());
+        Self::Episode(episode, title.unwrap_or_default())
+    }
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Episode(episode, title) if title.is_empty() => write!(f, "{episode}"),
+            Self::Episode(episode, title) => write!(f, "{episode} · {title}"),
+            Self::Season(season) => write!(f, "Season {season}"),
+            Self::Text(text) => f.write_str(text),
         }
     }
 }
 
 /// One notification waiting for more lines.
 struct Batch {
-    kind: Kind,
+    kind: NotificationKind,
     item: Option<ItemId>,
     title: String,
-    lines: Vec<String>,
+    image: Option<String>,
+    lines: Vec<Line>,
     last: Timestamp,
     failed_attempts: u32,
 }
 
 impl Batch {
-    fn is_for(&self, kind: Kind, item: Option<ItemId>) -> bool {
+    fn is_for(&self, kind: NotificationKind, item: Option<ItemId>) -> bool {
         self.kind == kind && self.item == item
     }
 
-    fn notification(&self) -> Notification {
-        let kind = self.kind;
-        let message = match self.lines.as_slice() {
-            [line] => kind.one(line),
-            lines => {
-                let mut message = kind.many(lines.len());
-                for line in lines.iter().take(LISTED) {
-                    message.push('\n');
-                    message.push_str(line);
-                }
-                if lines.len() > LISTED {
-                    _ = write!(message, "\n…and {} more", lines.len() - LISTED);
-                }
-                message
+    /// Adds the `lines` not listed yet.
+    fn add(&mut self, lines: Vec<Line>, now: Timestamp) {
+        for line in lines {
+            if !self.lines.contains(&line) {
+                self.lines.push(line);
+            }
+        }
+        self.last = now;
+    }
+
+    fn summary(&self) -> String {
+        let title = self.kind.title();
+        match self.lines.as_slice() {
+            [Line::Episode(episode, _)] => format!("{title} {episode}"),
+            [line @ Line::Season(_)] => format!("{title} {line}"),
+            [] | [_] => title.to_owned(),
+            lines if lines.iter().all(|line| matches!(line, Line::Episode(..))) => {
+                format!("{title} {} episodes", lines.len())
             },
+            lines => self.kind.many(lines.len()),
+        }
+    }
+
+    /// The item's page in Yokoku at `web_url`, or the queue for imports to look at.
+    fn link(&self, web_url: &str) -> Option<String> {
+        let page = match (self.item, self.kind) {
+            (Some(ItemId::Series(id)), _) => format!("series/{id}"),
+            (Some(ItemId::Movie(id)), _) => format!("movies/{id}"),
+            (None, NotificationKind::NeedsReview | NotificationKind::Failed) => "queue".to_owned(),
+            (None, _) => return None,
         };
-        Notification { title: self.title.clone(), message, priority: kind.priority() }
+        Some(format!("{}/{page}", web_url.trim_end_matches('/')))
+    }
+
+    fn notification(&self, web_url: Option<&str>) -> Notification {
+        Notification {
+            kind: self.kind,
+            title: self.title.clone(),
+            summary: self.summary(),
+            lines: self.lines.iter().map(Line::to_string).collect(),
+            image: self.image.clone(),
+            link: web_url.and_then(|url| self.link(url)),
+        }
     }
 }
 
@@ -155,26 +250,32 @@ impl Notifications {
         notifier: Arc<dyn Notifier>,
         series: Arc<dyn SeriesRepo>,
         movies: Arc<dyn MovieRepo>,
+        artwork: Arc<dyn ArtworkSource>,
         settings: Live<NotificationSettings>,
+        web_url: Live<Option<String>>,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        Self { notifier, series, movies, settings, clock, pending: Mutex::new(Vec::new()) }
+        Self { notifier, series, movies, artwork, settings, web_url, clock, pending: Mutex::new(Vec::new()) }
     }
 
     fn pending(&self) -> MutexGuard<'_, Vec<Batch>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The item's name, or `None` once it is removed.
-    async fn name(&self, item: ItemId) -> Result<Option<String>, HandlerError> {
-        Ok(match item {
-            ItemId::Series(id) => {
-                self.series.get(id).await?.map(|series| ItemName::new(&series.title, series.year).to_string())
-            },
-            ItemId::Movie(id) => {
-                self.movies.get(id).await?.map(|movie| ItemName::new(&movie.title, movie.year).to_string())
-            },
+    /// The item, or `None` once it is removed.
+    async fn item(&self, id: ItemId) -> Result<Option<Item>, HandlerError> {
+        Ok(match id {
+            ItemId::Series(id) => self.series.get(id).await?.map(Item::Series),
+            ItemId::Movie(id) => self.movies.get(id).await?.map(Item::Movie),
         })
+    }
+
+    /// The item's backdrop, or its poster without one.
+    fn image(&self, item: &Item) -> Option<String> {
+        let (source, artwork) = item.artwork();
+        [ArtworkKind::Backdrop, ArtworkKind::Poster]
+            .into_iter()
+            .find_map(|kind| self.artwork.url(source, kind, artwork.get(kind)?))
     }
 }
 
@@ -186,51 +287,60 @@ impl Subscriber for Notifications {
 
     async fn handle(&self, event: &Event) -> Result<(), HandlerError> {
         let settings = self.settings.current();
-        let lines: Vec<(Kind, Option<ItemId>, String)> = match event {
+        let subjects: Vec<(NotificationKind, Option<ItemId>, Subject)> = match event {
             Event::FilesImported(FilesImported { files, .. }) if settings.imported => files
                 .iter()
                 .map(|file| {
-                    let line = match &file.target {
-                        FileTarget::Episodes { span, .. } => span.to_string(),
-                        FileTarget::Movie(_) => file.path.file_name().unwrap_or_default().to_string_lossy().into(),
+                    let subject = match file.target {
+                        FileTarget::Episodes { span, .. } => Subject::Episodes(span),
+                        FileTarget::Movie(_) => Subject::Movie,
                     };
-                    (Kind::Imported, Some(file.target.item()), line)
+                    (NotificationKind::Imported, Some(file.target.item()), subject)
                 })
                 .collect(),
             Event::ImportNeedsReview(ImportNeedsReview { source, .. }) if settings.needs_review => {
-                vec![(Kind::NeedsReview, None, source.file_name().unwrap_or_default().to_string_lossy().into())]
+                let file = source.file_name().unwrap_or_default().to_string_lossy();
+                vec![(NotificationKind::NeedsReview, None, Subject::Text(file.into()))]
             },
             Event::ImportFailed(ImportFailed { source, reason, .. }) if settings.failed => {
                 let file = source.file_name().unwrap_or_default().to_string_lossy();
-                vec![(Kind::Failed, None, format!("{file}: {reason}"))]
+                vec![(NotificationKind::Failed, None, Subject::Text(format!("{file}: {reason}")))]
             },
             Event::TorrentAdded(TorrentAdded { name, item, .. }) if settings.grabbed => {
-                vec![(Kind::Grabbed, *item, name.clone())]
+                vec![(NotificationKind::Grabbed, *item, Subject::Torrent(name.clone(), None))]
             },
-            Event::DownloadCompleted(DownloadCompleted { name, item, .. }) if settings.downloaded => {
-                vec![(Kind::Downloaded, *item, name.clone())]
+            Event::DownloadCompleted(DownloadCompleted { name, item, season, .. }) if settings.downloaded => {
+                vec![(NotificationKind::Downloaded, *item, Subject::Torrent(name.clone(), *season))]
             },
             _ => return Ok(()),
         };
-        let mut names = HashMap::new();
-        for item in lines.iter().filter_map(|(_, item, _)| *item) {
-            if let Entry::Vacant(name) = names.entry(item) {
-                name.insert(self.name(item).await?);
+        let mut items = HashMap::new();
+        for id in subjects.iter().filter_map(|(_, item, _)| *item) {
+            if let Entry::Vacant(item) = items.entry(id) {
+                item.insert(self.item(id).await?);
             }
         }
         let now = self.clock.now().timestamp();
         let mut pending = self.pending();
-        for (kind, item, line) in lines {
-            let index = match pending.iter().position(|batch| batch.is_for(kind, item)) {
+        for (kind, id, subject) in subjects {
+            let item = id.and_then(|id| items[&id].as_ref());
+            let key = item.map(Item::id);
+            let index = match pending.iter().position(|batch| batch.is_for(kind, key)) {
                 Some(index) => index,
                 None => {
-                    let title = item.and_then(|item| names[&item].clone()).unwrap_or_else(|| kind.title().to_owned());
-                    pending.push(Batch { kind, item, title, lines: Vec::new(), last: now, failed_attempts: 0 });
+                    pending.push(Batch {
+                        kind,
+                        item: key,
+                        title: item.map_or_else(|| kind.title().to_owned(), Item::name),
+                        image: item.and_then(|item| self.image(item)),
+                        lines: Vec::new(),
+                        last: now,
+                        failed_attempts: 0,
+                    });
                     pending.len() - 1
                 },
             };
-            pending[index].lines.push(line);
-            pending[index].last = now;
+            pending[index].add(subject.lines(item), now);
         }
         Ok(())
     }
@@ -252,9 +362,10 @@ impl Job for Notifications {
             *pending = waiting;
             due
         };
+        let web_url = self.web_url.current();
         let (mut retries, mut failure) = (Vec::new(), None);
         for mut batch in due {
-            match self.notifier.send(&batch.notification()).await {
+            match self.notifier.send(&batch.notification(web_url.as_deref())).await {
                 Ok(()) => info!(title = batch.title, lines = batch.lines.len(), "notification sent"),
                 Err(NotifyError::NotConfigured) => {},
                 Err(error) if batch.failed_attempts + 1 >= ATTEMPTS => {
@@ -271,8 +382,7 @@ impl Job for Notifications {
         for batch in &mut retries {
             if let Some(index) = pending.iter().position(|newer| newer.is_for(batch.kind, batch.item)) {
                 let newer = pending.remove(index);
-                batch.lines.extend(newer.lines);
-                batch.last = newer.last;
+                batch.add(newer.lines, newer.last);
             }
         }
         pending.splice(0..0, retries);

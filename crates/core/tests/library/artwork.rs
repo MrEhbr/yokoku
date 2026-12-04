@@ -48,6 +48,10 @@ impl ArtworkSource for Servers {
         self.0.lock().unwrap().push((kind, format!("thumbnail {path}")));
         Ok(format!("thumbnail of {path}").into_bytes())
     }
+
+    fn url(&self, _source: ExternalId, _kind: ArtworkKind, path: &str) -> Option<String> {
+        Some(format!("https://img{path}"))
+    }
 }
 
 struct Setup {

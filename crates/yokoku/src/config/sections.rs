@@ -31,11 +31,14 @@ pub struct AddConfig {
 pub struct WebConfig {
     pub host: IpAddr,
     pub port: u16,
+    /// The address Yokoku is opened at, such as `https://yokoku.home.lan`; notifications link to it.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 impl Default for WebConfig {
     fn default() -> Self {
-        Self { host: Ipv4Addr::LOCALHOST.into(), port: 8080 }
+        Self { host: Ipv4Addr::LOCALHOST.into(), port: 8080, url: None }
     }
 }
 

@@ -1,6 +1,6 @@
 use rstest::rstest;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
-use yokoku_core::notifications::ports::{Notification, Notifier, Priority};
+use yokoku_core::notifications::ports::{Notification, NotificationKind, Notifier};
 use yokoku_domain::{Live, Secret};
 use yokoku_infra::notifiers::{
     ChosenNotifier, NotificationService, NtfyClient, NtfySettings, TelegramClient, TelegramSettings,
@@ -33,8 +33,14 @@ async fn a_notification_goes_through_the_chosen_service_only(
         })),
     );
 
-    let notification =
-        Notification { title: "Frieren".to_owned(), message: "Imported S01E05".to_owned(), priority: Priority::Normal };
+    let notification = Notification {
+        kind: NotificationKind::Imported,
+        title: "Frieren".to_owned(),
+        summary: "Imported S01E05".to_owned(),
+        lines: Vec::new(),
+        image: None,
+        link: None,
+    };
     notifier.send(&notification).await.unwrap();
 
     assert_eq!(ntfy.received_requests().await.unwrap().len(), to_ntfy);

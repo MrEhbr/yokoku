@@ -82,6 +82,10 @@ impl ArtworkSource for ArtworkFetcher {
     ) -> Result<Vec<u8>, MetadataError> {
         self.get(source, self.url(source, tmdb_thumbnail_size(kind), path)?).await
     }
+
+    fn url(&self, source: ExternalId, kind: ArtworkKind, path: &str) -> Option<String> {
+        self.url(source, tmdb_size(kind), path).ok()
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +154,24 @@ mod tests {
             let error = fetcher.fetch(source, ArtworkKind::Poster, path).await.unwrap_err();
             assert!(matches!(error, MetadataError::Invalid(_)), "{path}: {error:?}");
         }
+    }
+
+    #[rstest]
+    #[case::tmdb_path(ExternalId::Tmdb(1), "/abc.jpg", Some("https://image.tmdb.org/t/p/w1280/abc.jpg"))]
+    #[case::tvdb_url(
+        ExternalId::Tvdb(1),
+        "https://artworks.thetvdb.com/banners/fanart/1.jpg",
+        Some("https://artworks.thetvdb.com/banners/fanart/1.jpg")
+    )]
+    #[case::outside_the_source(ExternalId::Tvdb(1), "https://example.com/a.jpg", None)]
+    fn a_backdrops_public_url_is_at_the_size_pages_show(
+        #[case] source: ExternalId,
+        #[case] path: &str,
+        #[case] expected: Option<&str>,
+    ) {
+        let url = ArtworkSource::url(&ArtworkFetcher::new(), source, ArtworkKind::Backdrop, path);
+
+        assert_eq!(url.as_deref(), expected);
     }
 
     #[tokio::test]

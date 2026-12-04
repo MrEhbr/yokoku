@@ -2,9 +2,9 @@
 #
 # Each value can also come from an environment variable YOKOKU__<SECTION>__<KEY>, like YOKOKU__WEB__PORT
 # or YOKOKU__METADATA__TMDB__TOKEN, which goes over this file and over the Settings page.
-# [log], [database], [web] and [events] are read when the service starts: a change needs a restart,
-# and the Settings page only shows them. Every other setting can be changed on the Settings page,
-# which keeps it in the database, over this file, and applies it at once.
+# [log], [database], [events], web.host and web.port are read when the service starts: a change
+# needs a restart, and the Settings page only shows them. Every other setting can be changed on the
+# Settings page, which keeps it in the database, over this file, and applies it at once.
 # Changes to this file apply after a restart.
 #
 # Read from the environment only:
@@ -25,11 +25,13 @@ output = "stderr"
 # The SQLite file; artwork and ratings are kept in folders next to it.
 path = "/data/yokoku.db"
 
-# Restart needed.
+# host and port need a restart.
 [web]
 # 0.0.0.0 listens on every interface.
 host = "0.0.0.0"
 port = 8080
+# The address you open Yokoku at, such as https://yokoku.home.lan; notifications link to it.
+# url = "http://192.168.1.10:8080"
 
 # Restart needed.
 [events]

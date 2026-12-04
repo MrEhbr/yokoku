@@ -179,7 +179,7 @@ fn Groups(settings: Vec<Setting>, page: SettingsPage) -> Element {
                 SettingsPage::Server => rsx! {
                     Group { title: "Server",
                         p { class: "text-caption text-muted",
-                            "Read when the service starts: change these in the config file or environment, then restart it."
+                            "All but the web address are read when the service starts: change them in the config file or environment, then restart it."
                         }
                         {fields(Section::Server)}
                     }

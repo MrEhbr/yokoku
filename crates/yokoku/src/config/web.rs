@@ -8,7 +8,7 @@ use yokoku_core::{
         ports::{DownloadClient, Indexer},
     },
     integrations::ports::MediaServer,
-    notifications::ports::{Notification, Notifier, Priority},
+    notifications::ports::{Notification, NotificationKind, Notifier},
 };
 use yokoku_domain::{Live, StorageError};
 use yokoku_infra::{
@@ -55,9 +55,12 @@ impl ConnectionTest for Settings {
     async fn test(&self, connection: Connection, changes: Vec<(String, Option<Value>)>) -> Result<String, String> {
         let config = self.preview(&changes).await.map_err(message)?;
         let test = Notification {
+            kind: NotificationKind::Imported,
             title: "Yokoku".to_owned(),
-            message: "Notifications from Yokoku arrive here.".to_owned(),
-            priority: Priority::Normal,
+            summary: "Notifications from Yokoku arrive here.".to_owned(),
+            lines: Vec::new(),
+            image: None,
+            link: config.web.url.clone(),
         };
         match connection {
             Connection::Transmission => TransmissionClient::new(Live::fixed(config.transmission.clone()))

@@ -38,6 +38,9 @@ pub trait ArtworkSource: Send + Sync {
         kind: ArtworkKind,
         path: &str,
     ) -> Result<Vec<u8>, MetadataError>;
+    /// The public URL of the image at `path`, at the size pages show it; `None` when `path` is not
+    /// at the source's image server.
+    fn url(&self, source: ExternalId, kind: ArtworkKind, path: &str) -> Option<String>;
 }
 
 /// Artwork images kept on this host, at most one of each kind per item.

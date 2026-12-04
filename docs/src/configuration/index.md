@@ -81,8 +81,8 @@ interval, 5 seconds by default.
 
 ## Read at Start
 
-`[database]`, `[web]`, `[log]`, `[events]` and `[[roots]]` are read only when
-Yokoku starts. They can't be stored; set them in the config file or environment and
+`[database]`, `web.host`, `web.port`, `[log]`, `[events]` and `[[roots]]` are
+read only when Yokoku starts. They can't be stored; set them in the config file or environment and
 restart.
 
 | Setting | Default | |
@@ -91,6 +91,12 @@ restart.
 | `web.port` | `8080` | |
 | `database.path` | `yokoku.db` | See [Logging and Database](./logging-database.md) |
 | `events.poll_interval_ms` | `5000` | How often the service checks for changes made from the CLI |
+
+## Web Address
+
+| Setting | Default | |
+|---|---|---|
+| `web.url` | unset | The address you open Yokoku at, like `https://yokoku.home.lan`; notifications link to the series, movie or Queue there. It can be stored and applies at once. |
 
 ## Root Folders
 

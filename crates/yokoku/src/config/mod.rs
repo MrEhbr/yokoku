@@ -34,8 +34,8 @@ pub use crate::config::{
 
 const ENV_PREFIX: &str = "YOKOKU";
 const ENV_SEPARATOR: &str = "__";
-/// Sections read once, when the service starts.
-const READ_AT_START: [&str; 5] = ["database", "log", "web", "events", "roots"];
+/// Sections and settings read once, when the service starts.
+const READ_AT_START: [&str; 6] = ["database", "log", "web.host", "web.port", "events", "roots"];
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -114,7 +114,10 @@ impl Config {
     /// Fails unless `key` is a setting the database can store.
     pub fn editable(key: &str) -> Result<()> {
         Self::default().value(key)?;
-        if READ_AT_START.contains(&key.split('.').next().unwrap_or_default()) {
+        if READ_AT_START
+            .iter()
+            .any(|start| key.strip_prefix(start).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+        {
             bail!("{key} is read when the service starts; set it in the config file or environment and restart");
         }
         Ok(())

@@ -36,11 +36,16 @@ Each kind has a switch under **Notify about**, all on at first:
 
 | Switch | Notifies when | Example |
 |---|---|---|
-| `notifications.events.imported` | Files are placed in the library | **Frieren (2023)**: Imported S01E05 |
-| `notifications.events.needs_review` | An import waits for you in the **Queue** | **Import needs review**: Frieren.S01E05.mkv |
-| `notifications.events.failed` | An import failed | **Import failed**: Frieren.S01E05.mkv: no space left on device |
-| `notifications.events.grabbed` | A torrent is added to Transmission | **Frieren (2023)**: Grabbed Frieren S01 1080p |
-| `notifications.events.downloaded` | A torrent finished downloading | **Frieren (2023)**: Downloaded Frieren S01 1080p |
+| `notifications.events.imported` | Files are placed in the library | **Frieren (2023)**: Imported S01E05, then S01E05 · Phantoms of the Dead |
+| `notifications.events.needs_review` | An import waits for you in the **Queue** | **Import needs review**: Import needs review, then Frieren.S01E05.mkv |
+| `notifications.events.failed` | An import failed | **Import failed**: Import failed, then Frieren.S01E05.mkv: no space left on device |
+| `notifications.events.grabbed` | A torrent is added to Transmission | **Frieren (2023)**: Grabbed S01E05, then S01E05 · Phantoms of the Dead |
+| `notifications.events.downloaded` | A torrent finished downloading | **Frieren (2023)**: Downloaded Season 1 |
+
+Below its title and summary, a notification lists episodes by their numbers and
+names in the library, the season of a season pack, or the file of an import.
+It never shows quality or release details; a torrent for no series or movie in
+the library is listed by its name.
 
 Imports that need review and failed imports ask for attention with ntfy's
 high priority.
@@ -48,7 +53,7 @@ high priority.
 Notifications of one kind about one series or movie wait until 30 s pass
 without another, then go out as one: a season imported at once, or episodes
 grabbed one after another, give one notification listing them, like
-*Imported 12 files*. A notification lists up to ten lines and counts the
+*Imported 12 episodes*. A notification lists up to ten lines and counts the
 rest. Those not sent yet are lost when Yokoku stops.
 
 When ntfy or Telegram can't be reached, a notification is tried again on the next runs of

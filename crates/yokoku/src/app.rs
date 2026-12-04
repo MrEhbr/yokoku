@@ -112,10 +112,11 @@ impl App {
             events.clone(),
             queue_changes.clone(),
         ));
+        let artwork_source = Arc::new(ArtworkFetcher::new());
         let artworks = Arc::new(Artworks::new(
             db.clone(),
             db.clone(),
-            Arc::new(ArtworkFetcher::new()),
+            artwork_source.clone(),
             Arc::new(ArtworkFiles::new(path.with_file_name("artwork"))),
         ));
 
@@ -143,7 +144,9 @@ impl App {
             )),
             db.clone(),
             db.clone(),
+            artwork_source,
             settings.live(|config| config.notifications.events.clone()),
+            settings.live(|config| config.web.url.clone()),
             clock.clone(),
         ));
         let subscribers: Vec<Arc<dyn Subscriber>> = vec![
