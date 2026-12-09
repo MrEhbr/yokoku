@@ -14,7 +14,7 @@ const IMAGE: &str = "https://image.tmdb.org/t/p/w1280/frieren.jpg";
 const LINK: &str = "https://yokoku.home.lan/series/1";
 
 fn settings(url: String) -> TelegramSettings {
-    TelegramSettings { url, token: Some(Secret::new(TOKEN)), chat_id: Some(CHAT.to_owned()) }
+    TelegramSettings { url, token: Some(Secret::new(TOKEN)), chat_id: Some(CHAT.to_owned()), topic_id: None }
 }
 
 fn client(server: &MockServer) -> TelegramClient {
@@ -286,6 +286,25 @@ async fn a_refused_photo_or_button_is_resent_as_text_with_the_link(#[case] rich:
             "link_preview_options": {"is_disabled": true},
         })
     );
+}
+
+#[tokio::test]
+async fn with_a_topic_the_notification_and_its_text_resend_go_to_the_topic() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"reply_markup": button()})))
+        .respond_with(bad_request())
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(sent()).mount(&server).await;
+    let topic = TelegramSettings { topic_id: Some(42), ..settings(server.uri()) };
+
+    TelegramClient::new(Live::fixed(topic)).send(&with(Some(IMAGE), Some(LINK))).await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let topics: Vec<Value> =
+        requests.iter().map(|request| request.body_json::<Value>().unwrap()["message_thread_id"].clone()).collect();
+    assert_eq!(topics, [json!(42), json!(42)]);
 }
 
 #[rstest]

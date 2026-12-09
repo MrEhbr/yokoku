@@ -11,6 +11,7 @@ through** on the Settings page's **Notifications**.
 |---|---|
 | `notifications.telegram.token` | The bot's token |
 | `notifications.telegram.chat_id` | The chat to write to; empty for no notifications |
+| `notifications.telegram.topic_id` | In a group with topics, the topic to write to; unset for the General topic |
 | `notifications.telegram.url` | The Bot API: `https://api.telegram.org`, or the address of your own Bot API server |
 
 1. Message [@BotFather](https://t.me/BotFather), send `/newbot` and follow
@@ -23,6 +24,9 @@ through** on the Settings page's **Notifications**.
    the token in place of `<token>`, and copy `chat.id` from the message you
    sent. A group's id starts with `-`. A public channel can use its
    `@name` instead.
+4. For a topic in a group with topics, copy the topic's link in Telegram,
+   like `https://t.me/c/1234567890/42`, and set the topic to its last
+   number, `42`.
 
 **Send test notification** under **Telegram** sends a notification about a
 series in your library, as for an import, marked as a test, and shows *Sent a
@@ -35,6 +39,7 @@ test notification to* the chat, or why it failed:
 | notification service unavailable | Telegram isn't reachable, or the address is wrong |
 | notification service refused the notification: HTTP 401 Unauthorized: Unauthorized | The token is wrong |
 | notification service refused the notification: HTTP 400 Bad Request: Bad Request: chat not found | The chat id is wrong, or you haven't messaged the bot yet |
+| notification service refused the notification: HTTP 400 Bad Request: Bad Request: message thread not found | The topic is wrong, or isn't in that chat |
 | notification service refused the notification: HTTP 403 Forbidden: Forbidden: bot was blocked by the user | Unblock the bot in Telegram |
 
 The test works with either service chosen; notifications only go through

@@ -28,11 +28,13 @@ pub struct TelegramSettings {
     /// The chat the bot writes to: a numeric id, or `@name` for a public channel. Notifications are
     /// off while unset.
     pub chat_id: Option<String>,
+    /// The topic the bot writes to in a group with topics; the General topic while unset.
+    pub topic_id: Option<i64>,
 }
 
 impl Default for TelegramSettings {
     fn default() -> Self {
-        Self { url: "https://api.telegram.org".to_owned(), token: None, chat_id: None }
+        Self { url: "https://api.telegram.org".to_owned(), token: None, chat_id: None, topic_id: None }
     }
 }
 
@@ -75,6 +77,8 @@ impl TelegramClient {
 #[derive(Serialize)]
 struct Request<'a> {
     chat_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message_thread_id: Option<i64>,
     parse_mode: &'static str,
     /// Delivered without a sound.
     disable_notification: bool,
@@ -264,6 +268,7 @@ impl Notifier for TelegramClient {
         let link = notification.link.as_deref();
         let rich = Request {
             chat_id,
+            message_thread_id: settings.topic_id,
             parse_mode: "HTML",
             disable_notification: notification.kind.priority() == Priority::Normal,
             content: match photo {

@@ -100,6 +100,13 @@ impl Config {
             ),
             Field::new(
                 Section::Telegram,
+                "notifications.telegram.topic_id",
+                "Topic",
+                "In a group with topics, the number at the end of the topic's link; unset for the General topic.",
+                Control::text("42"),
+            ),
+            Field::new(
+                Section::Telegram,
                 "notifications.telegram.url",
                 "Bot API address",
                 "Change it only for a self-hosted Bot API server.",

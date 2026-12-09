@@ -30,6 +30,7 @@ async fn a_notification_goes_through_the_chosen_service_only(
             url: telegram.uri(),
             token: Some(Secret::new("123456:dev")),
             chat_id: Some("42".to_owned()),
+            topic_id: None,
         })),
     );
 

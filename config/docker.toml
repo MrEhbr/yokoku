@@ -162,6 +162,8 @@ url = "https://api.telegram.org"
 # token = { file = "/run/secrets/telegram_token" }
 # The chat's numeric id, or @name for a public channel; notifications are off while unset.
 # chat_id = "123456789"
+# In a group with topics, the number at the end of the topic's link; the General topic while unset.
+# topic_id = 42
 
 # Path patterns for library files. Tokens: {title}, {year}, {season} (two digits), {episodes}
 # (S01E01 or S01E01-E02), {episode_title}; a [...] group is dropped when a token in it has no value.
