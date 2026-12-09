@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.14.0](https://github.com/MrEhbr/yokoku/compare/v0.13.0..v0.14.0) - 2026-12-09
+
+### Features
+
+- **(notifications)** send Telegram notifications to a group topic - ([59e3135](https://github.com/MrEhbr/yokoku/commit/59e3135d0e93b565b9785d37d4e43fe537228bdc)) `+43 / -2 across 7 file(s)` - Aleksei Burmistrov
+- **(notifications)** show the new chat id when a Telegram group became a supergroup - ([31062e7](https://github.com/MrEhbr/yokoku/commit/31062e798314f09887f3ce56a5fce8062553bcd9)) `+20 / -0 across 2 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 2 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 2 commit(s) parsed as conventional.
+- Diff totals: +63 / -2 across 9 file change(s) (sum across commits, may double-count files touched in multiple commits).
+- 5 day(s) since the previous release.
+
 ## [0.13.0](https://github.com/MrEhbr/yokoku/compare/v0.12.0..v0.13.0) - 2026-12-04
 
 ### Bug Fixes
