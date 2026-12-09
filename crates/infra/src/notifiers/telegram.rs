@@ -66,6 +66,9 @@ impl TelegramClient {
             return Ok(Ok(()));
         }
         let reason = match response.json::<Refusal>().await {
+            Ok(Refusal { description, parameters: Some(Parameters { migrate_to_chat_id: Some(chat) }) }) => {
+                format!("HTTP {status}: {description}; its chat id is now {chat}")
+            },
             Ok(refusal) => format!("HTTP {status}: {}", refusal.description),
             Err(_) => format!("HTTP {status}"),
         };
@@ -135,6 +138,13 @@ struct Button<'a> {
 #[derive(Deserialize)]
 struct Refusal {
     description: String,
+    parameters: Option<Parameters>,
+}
+
+#[derive(Deserialize)]
+struct Parameters {
+    /// The supergroup a group became; its id replaces the group's.
+    migrate_to_chat_id: Option<i64>,
 }
 
 /// An error status Telegram answered with.

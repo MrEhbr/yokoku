@@ -313,6 +313,16 @@ async fn with_a_topic_the_notification_and_its_text_resend_go_to_the_topic() {
     bad_request(),
     "HTTP 400 Bad Request: Bad Request: wrong HTTP URL specified"
 )]
+#[case::group_upgraded_to_a_supergroup(
+    imported(),
+    ResponseTemplate::new(400).set_body_json(json!({
+        "ok": false,
+        "error_code": 400,
+        "description": "Bad Request: group chat was upgraded to a supergroup chat",
+        "parameters": {"migrate_to_chat_id": -1001234567890_i64},
+    })),
+    "HTTP 400 Bad Request: Bad Request: group chat was upgraded to a supergroup chat; its chat id is now -1001234567890"
+)]
 #[case::plain_without_a_body(imported(), ResponseTemplate::new(502), "HTTP 502 Bad Gateway")]
 #[case::rich_not_a_bad_request(
     with(Some(IMAGE), Some(LINK)),
